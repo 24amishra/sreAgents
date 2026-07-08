@@ -1,0 +1,68 @@
+# Per-project manifest — everything project-specific lives HERE, never in
+# agent prompts or adapter code. Point Autofix at a new project by copying
+# this file, not by editing agents.
+#
+# First real instance: config/snipe.yaml (this example mirrors it).
+
+project:
+  id: snipe
+  repo: 24amishra/snipe          # owner/name on GitHub
+  default_branch: main
+  # Directories agents may touch. The engineering-agent must stay inside these.
+  code_roots: [app, components, lib, functions/src]
+
+signals:
+  # One entry per wired-up source; the matching adapter is src/adapters/signals/<source>.ts
+  - source: firebase
+    kinds: [cloud-function-error]
+    # Phase 1 ingestion: scheduled pull of Cloud Functions error logs via
+    # `gcloud logging read` / Admin SDK, normalized to Incident.
+    # (Webhook push via Logging sink -> Pub/Sub is a documented later upgrade.)
+    poll_minutes: 30
+    min_occurrences: 2           # ignore one-off blips
+
+test:
+  setup: npm ci
+  command: npx vitest run        # full suite; also what validation-agent re-runs
+  # The engineering-agent adds its reproduction test under this directory:
+  repro_test_dir: functions/src/__tests__
+
+tiers:
+  # Ceiling for automatic fix attempts. Tickets above it halt with a reason
+  # (recorded, surfaced to the human) instead of invoking the engineering-agent.
+  max_auto_fix_tier: 1
+  # Default tier per change type — triage-agent may override with reasoning.
+  defaults:
+    null-guard: 0
+    typo: 0
+    single-function-logic: 1
+    multi-file: 2
+    schema-or-data-model: 3
+    security-rules: 3
+
+patterns:
+  # Known-pattern library: cheap deterministic substring/regex checks the
+  # triage-agent consults BEFORE any LLM judgment. First match wins.
+  - id: undefined-property-read
+    match: "Cannot read propert"           # covers "property"/"properties" variants
+    classification: { fixable: true, tier: 0 }
+    note: usually a missing null/undefined guard
+  - id: firestore-permission-denied
+    match: "PERMISSION_DENIED"
+    classification: { fixable: false, tier: 3 }
+    note: security rules — never auto-fix, always a human decision
+  - id: quota-exceeded
+    match: "RESOURCE_EXHAUSTED"
+    classification: { fixable: false, tier: 3 }
+    note: quota/billing, not a code bug
+  - id: deadline-exceeded
+    match: "DEADLINE_EXCEEDED"
+    classification: { fixable: false, tier: 2 }
+    note: usually load/infra; needs human context before touching code
+
+github:
+  # PAT with PR-creation scope. Supplied as an env var / Actions secret —
+  # never stored in this file or anywhere in the repo.
+  token_env: AUTOFIX_GITHUB_TOKEN
+  draft_pr: true                 # Phase 1: always draft, never auto-merge
+  pr_label: autofix

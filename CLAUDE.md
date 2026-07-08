@@ -5,28 +5,36 @@ branch → validate → open draft PR. **Never merge, never deploy** — those a
 Phase 2 stubs and a human decision.
 
 ## Stack
-- TypeScript (strict, NodeNext ESM), Node 22
-- zod for the schema contract, yaml for manifests, vitest for tests
-- Runs in GitHub Actions; agents are Claude Code subagents in `.claude/agents/`
+- Python 3.10+ (src layout, `pip install -e ".[dev]"` into `.venv/`)
+- pydantic v2 for the schema contract, PyYAML for manifests, pytest for tests
+- Agents are Claude Code subagents in `.claude/agents/`, spawned headless via
+  `claude -p` with `--allowedTools` taken from each agent's frontmatter
+- Deliberately target-language-agnostic: target repos may be any stack; the
+  test command comes from the manifest
 
 ## Non-negotiables (apply to every agent and every change here)
 1. Reproduction-first: no fix without a failing test that proves the bug.
-   `ReportSchema` enforces this — do not weaken its `.refine()` checks.
+   The `Report` model enforces this — do not weaken its model_validator.
 2. Agents get minimum tools. Never widen an agent's tool list for convenience.
 3. The engineering-agent works only on `autofix/incident-<id>` branches,
-   never `main`.
+   never `main`. Only the reporter pushes, and only after validation passes.
 4. All project specifics (test command, patterns, tiers, repo) come from
-   `config/<project>.yaml` — never hardcode them in agents or adapters.
+   `config/<project>.yaml` — never hardcode them in agents or orchestrator.
 5. Confidence + open_questions are required output, not decoration.
+6. Agents decide facts; the orchestrator decides policy (tier ceiling,
+   halt conditions). Keep it that way.
 
 ## How the pipeline runs
-- Manual/dev: `/run-pipeline` slash command against a test incident.
-- Production: GitHub Actions workflow triggered on schedule (Firebase log
-  poll) — see `src/ingestion/`.
-- State: orchestrator persists a `PipelineRun` JSON after every transition.
+- Manual/dev: `/run-pipeline` slash command, or
+  `.venv/bin/autofix run --project <id> --payload <file> --repo-root <target>`
+- Resume after crash: `.venv/bin/autofix resume <run_id>` — state is
+  persisted atomically to `state/<run_id>.json` after every transition.
+- Production (Step 5, pending): runs on a separate server against clones of
+  target repos; Firebase poller in `src/autofix/ingestion/`.
 
 ## Conventions
-- One schema file: `src/schema/index.ts`. All handoffs parse through it.
-- snake_case field names in schema (it's the wire format agents emit).
+- One schema module: `src/autofix/schema.py`. All handoffs validate through it.
+- snake_case field names in schema (it's the wire format agents emit);
+  `extra="forbid"` everywhere — unknown agent fields are contract violations.
 - Keep this repo legible end-to-end in one sitting — prefer boring code,
   no framework abstractions.

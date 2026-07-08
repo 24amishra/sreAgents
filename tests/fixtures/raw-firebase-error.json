@@ -1,0 +1,10 @@
+{
+  "severity": "ERROR",
+  "resource": {
+    "type": "cloud_function",
+    "labels": { "function_name": "awardDailyWinners", "region": "us-central1" }
+  },
+  "timestamp": "2026-07-07T16:00:03.412Z",
+  "textPayload": "TypeError: Cannot read properties of undefined (reading 'totalScore')\n    at awardDailyWinners (/workspace/src/index.ts:142:31)\n    at processTicksAndRejections (node:internal/process/task_queues:95:5)",
+  "occurrences": 4
+}
