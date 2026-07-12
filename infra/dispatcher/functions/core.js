@@ -66,6 +66,20 @@ function decide(doc, nowMs, { minOccurrences, cooldownHours }) {
   return "dispatch";
 }
 
+/** Error-storm guardrail: at most maxPerDay dispatches per UTC day across ALL
+ * fingerprints (every dispatch spends Actions minutes + API credits). Takes
+ * the budget doc (or null) and returns the updated doc plus whether this
+ * dispatch fits. A stale date means a new day: the counter resets. */
+function spendDailyBudget(budgetDoc, todayUtc, maxPerDay) {
+  const doc =
+    budgetDoc && budgetDoc.date === todayUtc
+      ? { ...budgetDoc }
+      : { date: todayUtc, dispatched: 0 };
+  if (doc.dispatched >= maxPerDay) return { allowed: false, doc };
+  doc.dispatched += 1;
+  return { allowed: true, doc };
+}
+
 /** Shrink a LogEntry for the repository_dispatch client_payload (GitHub caps
  * the body around 64KB). Only the message fields can be huge. */
 function truncateLogEntry(logEntry) {
@@ -87,5 +101,6 @@ module.exports = {
   normalizeMessage,
   fingerprint,
   decide,
+  spendDailyBudget,
   truncateLogEntry,
 };

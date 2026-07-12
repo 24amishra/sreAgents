@@ -33,9 +33,10 @@ There is no GitHub→Firestore callback; the cooldown is the re-dispatch policy.
 
 ## Config
 
-Never hardcoded. `MIN_OCCURRENCES`, `COOLDOWN_HOURS`, `AUTOFIX_PROJECT_ID`
-are generated into `.env.<gcp_project>` (gitignored) from
-`config/<project>.yaml` by `scripts/deploy_dispatcher.sh`. `DISPATCH_REPO`
+Never hardcoded. `MIN_OCCURRENCES`, `COOLDOWN_HOURS`,
+`MAX_DISPATCHES_PER_DAY`, `AUTOFIX_PROJECT_ID` are generated into
+`.env.<gcp_project>` (gitignored) from `config/<project>.yaml` by
+`scripts/deploy_dispatcher.sh`. `DISPATCH_REPO`
 lives in the committed `.env` (a property of the autofix deployment itself).
 The GitHub PAT is the Secret Manager secret `AUTOFIX_DISPATCH_TOKEN`
 (fine-grained, Contents: read/write on the dispatch repo only).
@@ -90,3 +91,9 @@ gcloud pubsub topics publish autofix-errors \
   double-count occurrences. Failures land in the ledger as `dispatch_failed`.
 - `client_payload` is capped (~64KB by GitHub): messages are truncated to
   8KB, front-loaded so the throw site survives.
+- Error-storm guardrail: at most `max_dispatches_per_day` runs per UTC day
+  across ALL fingerprints (ledger doc `autofix_meta/dispatch_budget`). Over
+  budget, incidents keep counting and fire after the day rolls over. Each
+  run also has a hard 60-minute timeout in the workflow, and GitHub's
+  default $0 Actions spending limit means exhausted free minutes fail jobs
+  rather than bill.

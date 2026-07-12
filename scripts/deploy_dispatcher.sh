@@ -13,14 +13,19 @@ MANIFEST="$ROOT/config/$PROJECT.yaml"
 PY="$ROOT/.venv/bin/python"
 [[ -x "$PY" ]] || PY=python3
 
-read -r GCP_PROJECT MIN_OCC COOLDOWN <<<"$("$PY" - "$MANIFEST" <<'PYEOF'
+read -r GCP_PROJECT MIN_OCC COOLDOWN MAX_PER_DAY <<<"$("$PY" - "$MANIFEST" <<'PYEOF'
 import sys, yaml
 
 manifest = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
 signal = next((s for s in manifest["signals"] if s["source"] == "firebase"), None)
 if signal is None or not signal.get("gcp_project"):
     sys.exit("error: manifest has no firebase signal with gcp_project set")
-print(signal["gcp_project"], signal.get("min_occurrences", 1), signal.get("cooldown_hours", 24))
+print(
+    signal["gcp_project"],
+    signal.get("min_occurrences", 1),
+    signal.get("cooldown_hours", 24),
+    signal.get("max_dispatches_per_day", 10),
+)
 PYEOF
 )"
 
@@ -31,6 +36,7 @@ cat > "$ENV_FILE" <<EOF
 AUTOFIX_PROJECT_ID=$PROJECT
 MIN_OCCURRENCES=$MIN_OCC
 COOLDOWN_HOURS=$COOLDOWN
+MAX_DISPATCHES_PER_DAY=$MAX_PER_DAY
 EOF
 echo "wrote $ENV_FILE"
 

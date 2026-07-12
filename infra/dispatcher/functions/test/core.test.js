@@ -115,6 +115,34 @@ test("decide: muted never dispatches", () => {
   assert.equal(core.decide(doc, NOW, POLICY), "skip");
 });
 
+// ---- spendDailyBudget -------------------------------------------------------
+
+test("spendDailyBudget: fresh day starts at zero and allows", () => {
+  const { allowed, doc } = core.spendDailyBudget(null, "2026-07-12", 10);
+  assert.equal(allowed, true);
+  assert.deepEqual(doc, { date: "2026-07-12", dispatched: 1 });
+});
+
+test("spendDailyBudget: denies once the cap is reached", () => {
+  const { allowed, doc } = core.spendDailyBudget(
+    { date: "2026-07-12", dispatched: 10 },
+    "2026-07-12",
+    10
+  );
+  assert.equal(allowed, false);
+  assert.equal(doc.dispatched, 10);
+});
+
+test("spendDailyBudget: a new UTC day resets the counter", () => {
+  const { allowed, doc } = core.spendDailyBudget(
+    { date: "2026-07-11", dispatched: 10 },
+    "2026-07-12",
+    10
+  );
+  assert.equal(allowed, true);
+  assert.deepEqual(doc, { date: "2026-07-12", dispatched: 1 });
+});
+
 // ---- truncateLogEntry -------------------------------------------------------
 
 test("truncateLogEntry caps huge payload messages, preserves the rest", () => {

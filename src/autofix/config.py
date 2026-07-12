@@ -39,6 +39,9 @@ class SignalConfig(_Model):
     min_occurrences: int = Field(default=1, ge=1)
     #: Minimum hours between repeat dispatches of the same incident fingerprint.
     cooldown_hours: int = Field(default=24, gt=0)
+    #: Error-storm guardrail: hard cap on pipeline runs triggered per UTC day
+    #: across ALL fingerprints (each run spends Actions minutes + API credits).
+    max_dispatches_per_day: int = Field(default=10, ge=1)
 
 
 class TestConfig(_Model):

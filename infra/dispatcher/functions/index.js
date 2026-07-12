@@ -41,6 +41,7 @@ exports.autofixDispatcher = onMessagePublished(
     const policy = {
       minOccurrences: Number(process.env.MIN_OCCURRENCES || 1),
       cooldownHours: Number(process.env.COOLDOWN_HOURS || 24),
+      maxDispatchesPerDay: Number(process.env.MAX_DISPATCHES_PER_DAY || 10),
     };
 
     const normalized = core.normalizeMessage(message);
@@ -50,9 +51,10 @@ exports.autofixDispatcher = onMessagePublished(
 
     const db = getFirestore();
     const ref = db.collection("autofix_incidents").doc(fp);
+    const budgetRef = db.collection("autofix_meta").doc("dispatch_budget");
 
     const { action, doc } = await db.runTransaction(async (tx) => {
-      const snap = await tx.get(ref);
+      const [snap, budgetSnap] = await Promise.all([tx.get(ref), tx.get(budgetRef)]);
       const prev = snap.exists
         ? snap.data()
         : {
@@ -69,15 +71,36 @@ exports.autofixDispatcher = onMessagePublished(
             dispatch_count: 0,
           };
       const next = { ...prev, occurrence_count: prev.occurrence_count + 1, last_seen: seenAt };
-      const action = core.decide(next, Date.now(), policy);
+      let action = core.decide(next, Date.now(), policy);
       if (action === "dispatch") {
-        next.status = "dispatched";
-        next.dispatched_at = nowIso;
-        next.dispatch_count = (next.dispatch_count || 0) + 1;
+        // Error-storm guardrail: a global daily cap across all fingerprints.
+        // Over budget → the incident stays "open" and dispatches on its next
+        // occurrence after the UTC day rolls over.
+        const budget = core.spendDailyBudget(
+          budgetSnap.exists ? budgetSnap.data() : null,
+          nowIso.slice(0, 10),
+          policy.maxDispatchesPerDay
+        );
+        if (budget.allowed) {
+          next.status = "dispatched";
+          next.dispatched_at = nowIso;
+          next.dispatch_count = (next.dispatch_count || 0) + 1;
+          tx.set(budgetRef, budget.doc);
+        } else {
+          action = "budget_exhausted";
+        }
       }
       tx.set(ref, next);
       return { action, doc: next };
     });
+
+    if (action === "budget_exhausted") {
+      logger.warn("daily dispatch budget exhausted — incident counted, not dispatched", {
+        fingerprint: fp,
+        max_dispatches_per_day: policy.maxDispatchesPerDay,
+      });
+      return;
+    }
 
     if (action !== "dispatch") return;
 

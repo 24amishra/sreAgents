@@ -23,6 +23,7 @@ signals:
     gcp_project: snipe-a8330
     min_occurrences: 2           # ignore one-off blips
     cooldown_hours: 24           # min hours between re-dispatches of one fingerprint
+    max_dispatches_per_day: 10   # error-storm cap: total runs/day across all fingerprints
 
 test:
   setup: cd functions && npm ci
