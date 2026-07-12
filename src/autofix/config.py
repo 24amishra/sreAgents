@@ -32,8 +32,13 @@ class ProjectConfig(_Model):
 class SignalConfig(_Model):
     source: SignalSource
     kinds: list[str] = Field(min_length=1)
+    #: GCP project holding the signal source (push-mode sources like firebase).
+    gcp_project: Optional[str] = None
+    #: Pull-mode cadence; None for push-mode (webhook/sink) sources.
     poll_minutes: Optional[int] = Field(default=None, gt=0)
     min_occurrences: int = Field(default=1, ge=1)
+    #: Minimum hours between repeat dispatches of the same incident fingerprint.
+    cooldown_hours: int = Field(default=24, gt=0)
 
 
 class TestConfig(_Model):

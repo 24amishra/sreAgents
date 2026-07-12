@@ -12,18 +12,23 @@ project:
   code_roots: [app, components, lib, functions/src]
 
 signals:
-  # One entry per wired-up source; the matching adapter is src/adapters/signals/<source>.ts
+  # One entry per wired-up source. Firebase is push-mode: Cloud Logging sink
+  # -> Pub/Sub -> dispatcher function (infra/dispatcher/, deployed into the
+  # target's GCP project) -> GitHub repository_dispatch -> Actions workflow.
+  # scripts/deploy_dispatcher.sh reads this block at deploy time and injects
+  # min_occurrences / cooldown_hours into the dispatcher's env — the values
+  # live HERE, never in dispatcher code.
+  # Pull-mode sources (sentry, log-file) instead set poll_minutes and get an
+  # in-process adapter under src/autofix/adapters/signals/.
   - source: firebase
     kinds: [cloud-function-error]
-    # Phase 1 ingestion: scheduled pull of Cloud Functions error logs via
-    # `gcloud logging read` / Admin SDK, normalized to Incident.
-    # (Webhook push via Logging sink -> Pub/Sub is a documented later upgrade.)
-    poll_minutes: 30
+    gcp_project: snipe-a8330     # GCP project whose logs feed the sink
     min_occurrences: 2           # ignore one-off blips
+    cooldown_hours: 24           # min hours between re-dispatches of one fingerprint
 
 test:
-  setup: npm ci
-  command: npx vitest run        # full suite; also what validation-agent re-runs
+  setup: cd functions && npm ci
+  command: cd functions && npx vitest run   # full suite; also what validation-agent re-runs
   # The engineering-agent adds its reproduction test under this directory:
   repro_test_dir: functions/src/__tests__
 

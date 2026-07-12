@@ -29,8 +29,13 @@ Phase 2 stubs and a human decision.
   `.venv/bin/autofix run --project <id> --payload <file> --repo-root <target>`
 - Resume after crash: `.venv/bin/autofix resume <run_id>` — state is
   persisted atomically to `state/<run_id>.json` after every transition.
-- Production (Step 5, pending): runs on a separate server against clones of
-  target repos; Firebase poller in `src/autofix/ingestion/`.
+- Production: event-driven, no server. Cloud Logging sink → Pub/Sub →
+  dispatcher Cloud Function (`infra/dispatcher/`, Firebase codebase `autofix`
+  in the target's GCP project; Firestore ledger `autofix_incidents` does
+  dedup/threshold/cooldown) → GitHub `repository_dispatch` →
+  `.github/workflows/autofix.yml` runs `autofix run` on an Actions runner.
+  Dispatcher policy values are generated from `config/<project>.yaml` at
+  deploy time by `scripts/deploy_dispatcher.sh`, never hardcoded.
 
 ## Conventions
 - One schema module: `src/autofix/schema.py`. All handoffs validate through it.

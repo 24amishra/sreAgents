@@ -1,0 +1,19 @@
+{
+  "severity": "ERROR",
+  "resource": {
+    "type": "cloud_run_revision",
+    "labels": {
+      "service_name": "awarddailywinners",
+      "revision_name": "awarddailywinners-00012-kox",
+      "location": "us-central1",
+      "project_id": "snipe-a8330"
+    }
+  },
+  "timestamp": "2026-07-10T16:00:03.412Z",
+  "jsonPayload": {
+    "message": "TypeError: Cannot read properties of undefined (reading 'totalScore')\n    at awardDailyWinners (/workspace/src/index.ts:142:31)\n    at processTicksAndRejections (node:internal/process/task_queues:95:5)"
+  },
+  "labels": { "execution_id": "xkcd1975abcd" },
+  "logName": "projects/snipe-a8330/logs/run.googleapis.com%2Fstderr",
+  "occurrences": 4
+}

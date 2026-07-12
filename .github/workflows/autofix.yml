@@ -1,0 +1,104 @@
+# Runs the autofix pipeline on one incident. Triggered by the dispatcher
+# (infra/dispatcher/) via repository_dispatch, or manually via
+# workflow_dispatch for testing. Every run ends at "draft PR opened" or a
+# recorded halt — nothing merges or deploys from here.
+name: autofix
+
+on:
+  repository_dispatch:
+    types: [autofix-incident]
+  workflow_dispatch:
+    inputs:
+      payload:
+        description: Raw LogEntry JSON (defaults to tests/fixtures/raw-firebase-error-v2.json)
+        required: false
+
+# One run per incident fingerprint; a queued duplicate waits, never cancels.
+concurrency:
+  group: autofix-${{ github.event.client_payload.fingerprint || 'manual' }}
+  cancel-in-progress: false
+
+permissions: {}   # cross-repo work uses the fine-grained PAT, not GITHUB_TOKEN
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out target repo (snipe)
+        uses: actions/checkout@v4
+        with:
+          repository: 24amishra/snipe
+          token: ${{ secrets.AUTOFIX_GITHUB_TOKEN }}
+          path: target
+          fetch-depth: 0   # reporter pushes a branch; engineering diffs against main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install autofix + claude CLI
+        run: |
+          pip install -e .
+          npm install -g @anthropic-ai/claude-code
+
+      - name: Configure git identity
+        run: |
+          git config --global user.name "autofix-bot"
+          git config --global user.email "autofix-bot@users.noreply.github.com"
+
+      - name: Assemble payload
+        env:
+          CLIENT_PAYLOAD: ${{ toJson(github.event.client_payload) }}
+          MANUAL_PAYLOAD: ${{ inputs.payload }}
+        run: |
+          if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
+            # Merge the ledger's occurrence count and deterministic fingerprint
+            # into the LogEntry — the monitoring-agent reads aggregated counts
+            # from the payload and uses a precomputed fingerprint verbatim, so
+            # the incident id (and branch name) matches the ledger key.
+            printf '%s' "$CLIENT_PAYLOAD" \
+              | jq '.log_entry + {occurrences: .occurrence_count, fingerprint: .fingerprint}' > payload.json
+          elif [ -n "$MANUAL_PAYLOAD" ]; then
+            printf '%s' "$MANUAL_PAYLOAD" | jq . > payload.json
+          else
+            cp tests/fixtures/raw-firebase-error-v2.json payload.json
+          fi
+          echo "payload:" && jq -c . payload.json
+
+      - name: Run pipeline
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AUTOFIX_GITHUB_TOKEN: ${{ secrets.AUTOFIX_GITHUB_TOKEN }}
+        run: autofix run --project snipe --payload payload.json --repo-root "$GITHUB_WORKSPACE/target"
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## Autofix run"
+            echo
+            echo '`fingerprint`: ${{ github.event.client_payload.fingerprint || 'manual' }}'
+            echo
+            echo '```json'
+            for f in state/*.json; do
+              [ -e "$f" ] || continue
+              jq '{run_id, status, pr_url, halt_reason}' "$f"
+            done
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload state artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autofix-state-${{ github.run_id }}
+          path: state/
+          if-no-files-found: ignore
+          retention-days: 30
